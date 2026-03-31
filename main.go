@@ -94,7 +94,7 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 			return nil
 		}
 
-		handlers = append(handlers, slog.NewTextHandler(buf, &slog.HandlerOptions{
+		handlers = append(handlers, slog.NewJSONHandler(buf, &slog.HandlerOptions{
 			Level: slog.LevelInfo,
 		}))
 		closers = append(closers, close)
