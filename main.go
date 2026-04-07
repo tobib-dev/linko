@@ -12,10 +12,22 @@ import (
 	"syscall"
 	"time"
 
+	"boot.dev/linko/internal/linkoerr"
 	"boot.dev/linko/internal/store"
+	pkgerr "github.com/pkg/errors"
 )
 
 type closeFunc func() error
+
+type stackTracer interface {
+	error
+	StackTrace() pkgerr.StackTrace
+}
+
+type multiError interface {
+	error
+	Unwrap() []error
+}
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -72,7 +84,8 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 	handlers := []slog.Handler{
 		slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-			Level: slog.LevelDebug,
+			Level:       slog.LevelDebug,
+			ReplaceAttr: replaceAttr,
 		}),
 	}
 	closers := []closeFunc{}
@@ -95,7 +108,8 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 		}
 
 		handlers = append(handlers, slog.NewJSONHandler(buf, &slog.HandlerOptions{
-			Level: slog.LevelInfo,
+			Level:       slog.LevelInfo,
+			ReplaceAttr: replaceAttr,
 		}))
 		closers = append(closers, close)
 	}
@@ -110,4 +124,46 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 	}
 
 	return slog.New(slog.NewMultiHandler(handlers...)), closer, nil
+}
+
+func replaceAttr(groups []string, a slog.Attr) slog.Attr {
+
+	if a.Key == "error" {
+		if err, ok := a.Value.Any().(error); ok {
+			if mErr, ok := errors.AsType[multiError](err); ok {
+				var attrs []slog.Attr
+				for i, err := range mErr.Unwrap() {
+					key := fmt.Sprintf("error_%d", i+1)
+
+					attrs = append(attrs, slog.GroupAttrs(key, errorAttrs(err)...))
+				}
+				return slog.GroupAttrs("errors", attrs...)
+			}
+		} else {
+			return slog.GroupAttrs("error", errorAttrs(err)...)
+		}
+	}
+	return a
+}
+
+func errorAttrs(err error) []slog.Attr {
+	if err == nil {
+		return nil
+	}
+	attrs := []slog.Attr{
+		{
+			Key:   "message",
+			Value: slog.StringValue(err.Error()),
+		},
+	}
+
+	attrs = append(attrs, linkoerr.Attrs(err)...)
+
+	if stackErr, ok := errors.AsType[stackTracer](err); ok {
+		attrs = append(attrs, slog.Attr{
+			Key:   "stack_trace",
+			Value: slog.StringValue(fmt.Sprintf("%+v", stackErr.StackTrace())),
+		})
+	}
+	return attrs
 }
