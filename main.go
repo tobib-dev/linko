@@ -147,9 +147,6 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 }
 
 func errorAttrs(err error) []slog.Attr {
-	if err == nil {
-		return nil
-	}
 	attrs := []slog.Attr{
 		{
 			Key:   "message",

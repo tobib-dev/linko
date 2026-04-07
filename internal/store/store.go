@@ -76,16 +76,15 @@ func (s *Store) List(ctx context.Context) ([]ShortURL, error) {
 
 	for e := range ch {
 		if e.Err != nil {
-			//return urls, e.Err
 			errs = append(errs, e.Err)
+			continue
 		}
 		urls = append(urls, e)
 		if len(urls) >= maxURLs {
 			break
 		}
 	}
-	err := errors.Join(errs...)
-	return urls, err
+	return urls, errors.Join(errs...)
 }
 
 func (s *Store) walk(ctx context.Context, ch chan<- ShortURL) {
