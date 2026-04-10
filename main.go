@@ -138,19 +138,21 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 
 	if a.Key == "error" {
-		if err, ok := a.Value.Any().(error); ok {
-			if mErr, ok := errors.AsType[multiError](err); ok {
-				var attrs []slog.Attr
-				for i, err := range mErr.Unwrap() {
-					key := fmt.Sprintf("error_%d", i+1)
-
-					attrs = append(attrs, slog.GroupAttrs(key, errorAttrs(err)...))
-				}
-				return slog.GroupAttrs("errors", attrs...)
-			}
-		} else {
-			return slog.GroupAttrs("error", errorAttrs(err)...)
+		err, ok := a.Value.Any().(error)
+		if !ok {
+			return a
 		}
+
+		if mErr, ok := errors.AsType[multiError](err); ok {
+			var attrs []slog.Attr
+			for i, err := range mErr.Unwrap() {
+				key := fmt.Sprintf("error_%d", i+1)
+				attrs = append(attrs, slog.GroupAttrs(key, errorAttrs(err)...))
+			}
+			return slog.GroupAttrs("errors", attrs...)
+		}
+
+		return slog.GroupAttrs("error", errorAttrs(err)...)
 	}
 	return a
 }
