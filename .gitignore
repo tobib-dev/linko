@@ -3,4 +3,6 @@ linko
 *~
 vendor/
 *.log
+*.gz
 .codex
+spamhomepage.sh
