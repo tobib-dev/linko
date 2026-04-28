@@ -6,3 +6,10 @@ vendor/
 *.gz
 .codex
 spamhomepage.sh
+spamredirect.sh
+cpu.prof
+cpu.pprof.txt
+memory.prof
+memory.pprof.txt
+memory.svg
+goroutine.prof
