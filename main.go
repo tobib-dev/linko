@@ -20,6 +20,11 @@ import (
 	"github.com/mattn/go-isatty"
 	pkgerr "github.com/pkg/errors"
 	"gopkg.in/natefinch/lumberjack.v2"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 type closeFunc func() error
@@ -47,10 +52,24 @@ func main() {
 }
 
 func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir string) int {
+	shutdownTracer, err := initTracing(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to initialize tracer: %v\n", err)
+		return 1
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+
+		if err := shutdownTracer(ctx); err != nil {
+			fmt.Fprintf(os.Stderr, "failed to shut down tracer: %v\n", err)
+		}
+	}()
+
 	logger, cleanLogger, err := initializeLogger(os.Getenv("LINKO_LOG_FILE"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to initialize logger: %v\n", err)
-		return 1
+		return 2
 	}
 	defer func() {
 		if err := cleanLogger(); err != nil {
@@ -138,6 +157,23 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 	}
 
 	return slog.New(slog.NewMultiHandler(handlers...)), closer, nil
+}
+
+func initTracing(ctx context.Context) (func(context.Context) error, error) {
+	exp, err := otlptracegrpc.New(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithBatcher(exp,
+			sdktrace.WithBatchTimeout(2*time.Second),
+		),
+		sdktrace.WithResource(resource.Default()),
+	)
+
+	otel.SetTracerProvider(tp)
+	return tp.Shutdown, nil
 }
 
 var sensitiveKeys = []string{"password", "key", "apikey", "secret", "pin", "creditcardno", "user"}
